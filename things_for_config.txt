@@ -1,0 +1,8 @@
+1. ANNOVAR database for annotation:
+- human_db
+- annovar_db_list
+- annovar_db_operation
+2. reference genome path
+3. output dir
+4. input dir
+5. target.bed (if exists)

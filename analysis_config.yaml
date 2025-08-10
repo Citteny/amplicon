@@ -1,0 +1,7 @@
+output_dir:
+input_fastq_yaml:
+reference_genome:
+
+
+envmodules:
+  bwa: 

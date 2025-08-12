@@ -4,19 +4,33 @@ Based on the provided workflow diagram
 """
 
 import os
+import pandas as pd
 
 # Configuration
-configfile: "config.yaml"
+configfile: "analysis_config.yaml"
 
 # Sample information
-SAMPLES = config["samples"]
-REFERENCE = config["reference"]
-TARGETS = config["targets"]
+
+
+def read_sample_info(samples_path):
+    df = pd.read_csv(samples_path, sep="\t")
+    #  nested dict {sample: {read: filepath}}
+    samples = (
+        df.set_index(["sample", "read"])["filepath"]
+        .unstack()             # rows = sample, columns = read
+        .to_dict(orient="index")  
+    )
+    return samples
 
 
 def get_input_fastqs_per_sample(wildcards):
-    return {'R1': config['samples'][wildcards.sample]['R1']),
-            'R2': config['samples'][wildcards.sample]['R2'])}
+    return {'R1': config['samples'][wildcards.sample]['R1'],
+            'R2': config['samples'][wildcards.sample]['R2']}
+
+
+SAMPLES = read_sample_info(config['input_fastq'])
+REFERENCE = config["reference_genome"]
+TARGETS = config["targets_bed"]
 
 workdir:
     config['output_dir'] 
@@ -56,6 +70,7 @@ rule alignment_bwa2:
     output:
         bam="results/alignment/{sample}_unsorted.bam"
     threads: 8
+    envmodules: config['envmodules']['bwa']
     shell:
         """
         bwa-mem2 mem -t {threads} -R "@RG\\tID:{wildcards.sample}\\tSM:{wildcards.sample}" \
@@ -71,11 +86,45 @@ rule samtools_sort:
         sorted_bam="results/alignment/{sample}_sorted.bam",
         bai="results/alignment/{sample}_sorted.bam.bai"
     threads: 4
+    envmodules: config['envmodules']['samtools']
     shell:
         """
         samtools sort -@ {threads} -o {output.sorted_bam} {input.bam}
         samtools index {output.sorted_bam}
         """
+
+rule get_on_target_reads:
+    input: bam=rules.samtools_sort.output.sorted_bam ,
+           targets = config['targets_bed']
+    output:
+        on_target_reads = "results/stats/{sample}_reads_on_target.tsv" 
+    shell: 
+        """
+        echo -e "On Target" > {output.on_target_reads}
+        bedtools intersect -abam {input.bam} -b {input.targets} -bed -c \
+        | awk '{
+            readname = $4;
+            sub(/\/[12]$/, "", readname);   # strip /1 or /2 at the end
+            sum[readname] += $13;
+        }
+        END {
+            for (read in sum)
+                if (sum[read] > 0) count++;
+            print count;
+        }' >> {output.on_target_reads}
+        """
+
+rule per_base_depth:
+    input:
+        bam = rules.samtools_sort.output.sorted_bam ,
+        targets = config['targets_bed']
+    output:
+        per_base_depth = "3_stats/{sample}/{sample}_per_base_depth.txt",
+    shell: """
+            samtools depth -s -aa -b {input.targets} {input.bam} -o {output.per_base_depth};
+            """
+
+
 
 rule alignment_stats:
     """Generate alignment statistics"""
@@ -83,6 +132,7 @@ rule alignment_stats:
         bam=rules.samtools_sort.output.sorted_bam
     output:
         stats="results/stats/{sample}_alignment_stats.txt"
+    envmodules: config['envmodules']['samtools']
     shell:
         """
         samtools flagstat {input.bam} > {output.stats}
@@ -184,6 +234,7 @@ rule realign_stats:
         bam=rules.indel_realigner.output.realigned_bam
     output:
         stats="results/stats/{sample}_realign_stats.txt"
+    envmodules: config['envmodules']['samtools']
     shell:
         """
         samtools flagstat {input.bam} > {output.stats}
@@ -217,9 +268,12 @@ rule varscan2:
         ref=REFERENCE
     output:
         vcf="results/variants/{sample}_varscan2.vcf"
+    envmodules: config['envmodules']['samtools']
     shell:
         """
-        samtools mpileup -B -q 1 -f {input.ref} {input.bam} | \
+        samtools mpileup -f {input.reference} -l {input.targets} -a \
+                         --max-depth 99999999  --count-orphans \
+                          --no-BAQ --excl-flags UNMAP,QCFAIL,SECONDARY  {input.bam} | \
         varscan mpileup2cns --variants --output-vcf 1 > {output.vcf}
         """
 

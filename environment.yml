@@ -10,7 +10,6 @@ dependencies:
 
   # Core Snakemake and workflow management
   - snakemake>=7.32.0
-  - snakemake-executor-plugins
   - pulp
 
   # Configuration and data handling
@@ -70,4 +69,5 @@ dependencies:
   # Pip dependencies (if needed)
   - pip
   - pip:
+    - snakemake-executor-plugins
     - snakemake-executor-plugins-slurm  # If using SLURM cluster

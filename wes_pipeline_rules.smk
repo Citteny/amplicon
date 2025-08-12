@@ -20,7 +20,7 @@ def read_sample_info(samples_path):
         .unstack()             # rows = sample, columns = read
         .to_dict(orient="index")  
     )
-    return samples
+    config['samples'] = samples
 
 
 def get_input_fastqs_per_sample(wildcards):
@@ -28,7 +28,9 @@ def get_input_fastqs_per_sample(wildcards):
             'R2': config['samples'][wildcards.sample]['R2']}
 
 
-SAMPLES = read_sample_info(config['input_fastq'])
+read_sample_info(config['input_fastq'])
+
+SAMPLES = config['samples']
 REFERENCE = config["reference_genome"]
 TARGETS = config["targets_bed"]
 
@@ -45,7 +47,8 @@ rule all:
         # Annotations
         expand("results/annotations/{sample}_annotated.vcf", sample=SAMPLES),
         # Variant calls
-        expand("results/variants/{sample}_variants.vcf", sample=SAMPLES)
+        expand("results/variants/samples/{sample}_mutect2_tumor.vcf.gz", sample=SAMPLES),
+        "results/variants/merged_varscan2.vcf.gz"
 
 
 
@@ -58,14 +61,13 @@ rule fastq_counts:
         counts="results/stats/{sample}_fastq_counts.txt"
     shell:
         """
-        echo "Total Reads: $(zcat {input.r1} | wc -l | awk '{{print $1/4}}')" >> {output.counts}
+        echo "Total Reads: $(zcat {input.R1} | wc -l | awk '{{print $1/4}}')" >> {output.counts}
         """
 
 rule alignment_bwa2:
     """Align reads using BWA-MEM2"""
     input:
-        r1="data/raw/{sample}_R1.fastq.gz",
-        r2="data/raw/{sample}_R2.fastq.gz",
+        unpack(get_input_fastqs_per_sample),
         ref=REFERENCE,
     output:
         bam="results/alignment/{sample}_unsorted.bam"
@@ -74,7 +76,7 @@ rule alignment_bwa2:
     shell:
         """
         bwa-mem2 mem -t {threads} -R "@RG\\tID:{wildcards.sample}\\tSM:{wildcards.sample}" \
-        {input.ref} {input.r1} {input.r2} | \
+        {input.ref} {input.R1} {input.R2} | \
         samtools view -Sb - > {output.bam}
         """
 
@@ -251,7 +253,7 @@ rule mutect2:
         ref=REFERENCE,
         targets=TARGETS
     output:
-        vcf="results/variants/{sample}_mutect2_tumor.vcf.gz"
+        vcf="results/variants/samples/{sample}_mutect2_tumor.vcf.gz"
     shell:
         """
         gatk Mutect2 \
@@ -267,11 +269,11 @@ rule varscan2:
         bam=rules.indel_realigner.output.realigned_bam,
         ref=REFERENCE
     output:
-        vcf="results/variants/{sample}_varscan2.vcf"
+        vcf="results/variants/samples/{sample}_varscan2.vcf"
     envmodules: config['envmodules']['samtools']
     shell:
         """
-        samtools mpileup -f {input.reference} -l {input.targets} -a \
+        samtools mpileup -f {input.ref}  -a \
                          --max-depth 99999999  --count-orphans \
                           --no-BAQ --excl-flags UNMAP,QCFAIL,SECONDARY  {input.bam} | \
         varscan mpileup2cns --variants --output-vcf 1 > {output.vcf}
@@ -293,12 +295,21 @@ rule bam_to_freq:
     script:
         "scripts/bam2freq_helper.py"
 
+rule merge_variants:
+    input:
+        expand("results/variants/samples/{sample}_varscan2.vcf",sample=SAMPLES) 
+    output:
+        "results/variants/merged_varscan2.vcf.gz",
+    shell:
+        """
+        bcftools merge -i ADP:avg,WT:sum,HET:sum,HOM:sum,NC:sum -m none --threads {threads} {input} | bcftools filter -i "INFO/HET>0|INFO/HOM>0" -Oz > {output}
+        """
 
 
 rule annotations:
     """Annotate variants with functional information"""
     input:
-        vcf=rules.merge_variants.output.merged
+        vcf=rules.merge_variants.output
     output:
         annotated="results/annotations/{sample}_annotated.vcf"
     shell:
@@ -316,7 +327,7 @@ rule final_stats:
         fastq_counts=expand("results/stats/{sample}_fastq_counts.txt", sample=SAMPLES),
         alignment_stats=expand("results/stats/{sample}_alignment_stats.txt", sample=SAMPLES),
         realign_stats=expand("results/stats/{sample}_realign_stats.txt", sample=SAMPLES),
-        variants=expand("results/variants/{sample}_variants.vcf", sample=SAMPLES)
+        variants=expand("results/variants/samples/{sample}_varscan2.vcf", sample=SAMPLES)
     output:
         final_stats="results/stats/final_stats.txt"
     shell:

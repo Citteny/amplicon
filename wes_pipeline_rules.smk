@@ -64,7 +64,7 @@ rule fastq_counts:
         echo "Total Reads: $(zcat {input.R1} | wc -l | awk '{{print $1/4}}')" >> {output.counts}
         """
 
-rule alignment_bwa2:
+rule alignment_bwa:
     """Align reads using BWA-MEM2"""
     input:
         unpack(get_input_fastqs_per_sample),
@@ -75,7 +75,7 @@ rule alignment_bwa2:
     envmodules: config['envmodules']['bwa']
     shell:
         """
-        bwa-mem2 mem -t {threads} -R "@RG\\tID:{wildcards.sample}\\tSM:{wildcards.sample}" \
+        bwa mem -t {threads} -R "@RG\\tID:{wildcards.sample}\\tSM:{wildcards.sample}" \
         {input.ref} {input.R1} {input.R2} | \
         samtools view -Sb - > {output.bam}
         """
@@ -83,7 +83,7 @@ rule alignment_bwa2:
 rule samtools_sort:
     """Sort and index BAM files"""
     input:
-        bam=rules.alignment_bwa2.output.bam
+        bam=rules.alignment_bwa.output.bam
     output:
         sorted_bam="results/alignment/{sample}_sorted.bam",
         bai="results/alignment/{sample}_sorted.bam.bai"

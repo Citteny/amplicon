@@ -1,0 +1,9 @@
+# envs/gatk3.yml
+name: gatk3
+channels:
+  - bioconda
+  - conda-forge
+dependencies:
+  - openjdk=8
+  - gatk=3.8
+  - samtools

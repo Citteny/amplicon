@@ -181,7 +181,8 @@ rule alignment_stats:
     input:
         bam=rules.samtools_sort.output.sorted_bam
     output:
-        stats="results/stats/{sample}_alignment_stats.txt"
+        flagstat="results/stats/{sample}_samtools_flagstat.txt",
+        stats="results/stats/{sample}_samtools_stats.txt"
     threads: DEFAULT_THREADS
     resources:
         mem_mb=DEFAULT_MEM_MB,
@@ -191,13 +192,15 @@ rule alignment_stats:
     envmodules: config['envmodules']['samtools']
     shell:
         r"""
-        samtools flagstat {input.bam} > {output.stats}
-        samtools stats {input.bam} >> {output.stats}
+        samtools flagstat {input.bam} > {output.flagstat}
+        samtools stats {input.bam} > {output.stats}
         """
+
 
 rule parse_alignment_stats:
     """Parse alignment statistics into a clean table format"""
     input:
+        flagstat=rules.alignment_stats.output.flagstat,
         stats=rules.alignment_stats.output.stats
     output:
         parsed="results/stats/{sample}_alignment_summary.tsv"
@@ -212,26 +215,29 @@ rule parse_alignment_stats:
         # Create header
         echo -e "Sample\tTotal_BAM_Reads\tMapped_Reads\tMapped_Percent\tUnmapped_Reads\tUnmapped_Percent\tProperly_Paired\tProperly_Paired_Percent\tDuplicates\tDuplicate_Percent\tAverage_Quality\tInsert_Size_Mean\tInsert_Size_StdDev\tError_Rate" > {output.parsed}
 
-        # Extract key metrics using awk and grep
         SAMPLE="{wildcards.sample}"
 
-        TOTAL=$(grep "in total" {input.stats} | awk '{{print $1}}')
-        MAPPED=$(grep "mapped (" {input.stats} | awk '{{print $1}}')
-        MAPPED_PCT=$(grep "mapped (" {input.stats} | sed 's/.*(\([0-9.]*\)%.*/\1/')
+        # --- from flagstat ---
+        TOTAL=$(grep "in total" {input.flagstat} | awk '{{print $1}}')
+        MAPPED=$(grep " mapped (" {input.flagstat} | awk '{{print $1}}')
+        MAPPED_PCT=$(grep " mapped (" {input.flagstat} | awk -F'[()%]' '{{print $2}}')
         UNMAPPED=$((TOTAL - MAPPED))
         UNMAPPED_PCT=$(echo "scale=2; 100 - $MAPPED_PCT" | bc)
-        PROPERLY_PAIRED=$(grep "properly paired" {input.stats} | awk '{{print $1}}')
-        PROPERLY_PAIRED_PCT=$(grep "properly paired" {input.stats} | sed 's/.*(\([0-9.]*\)%.*/\1/')
-        DUPLICATES=$(grep "duplicates$" {input.stats} | awk '{{print $1}}')
+        PROPERLY_PAIRED=$(grep "properly paired" {input.flagstat} | awk '{{print $1}}')
+        PROPERLY_PAIRED_PCT=$(grep "properly paired" {input.flagstat} | awk -F'[()%]' '{{print $2}}')
+        DUPLICATES=$(grep "duplicates" {input.flagstat} | awk '{{print $1}}')
         DUPLICATE_PCT=$(echo "scale=2; $DUPLICATES * 100 / $TOTAL" | bc)
 
-        AVG_QUALITY=$(grep "^SN.*average quality:" {input.stats} | awk '{{print $3}}')
-        INSERT_MEAN=$(grep "^SN.*insert size average:" {input.stats} | awk '{{print $3}}')
-        INSERT_STD=$(grep "^SN.*insert size standard deviation:" {input.stats} | awk '{{print $3}}')
-        ERROR_RATE=$(grep "^SN.*error rate:" {input.stats} | awk '{{print $3}}')
+        # --- from stats ---
+        AVG_QUALITY=$(grep "^SN" {input.stats} | grep "average quality:" | awk '{{print $4}}')
+        INSERT_MEAN=$(grep "^SN" {input.stats} | grep "insert size average:" | awk '{{print $4}}')
+        INSERT_STD=$(grep "^SN" {input.stats} | grep "insert size standard deviation:" | awk '{{print $5}}')
+        ERROR_RATE=$(grep "^SN" {input.stats} | grep "error rate:" | awk '{{print $4}}')
 
+        # Write row
         echo -e "$SAMPLE\t$TOTAL\t$MAPPED\t$MAPPED_PCT\t$UNMAPPED\t$UNMAPPED_PCT\t$PROPERLY_PAIRED\t$PROPERLY_PAIRED_PCT\t$DUPLICATES\t$DUPLICATE_PCT\t$AVG_QUALITY\t$INSERT_MEAN\t$INSERT_STD\t$ERROR_RATE" >> {output.parsed}
         """
+
 
 # --------------------------------
 # Preprocessing

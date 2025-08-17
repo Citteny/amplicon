@@ -5,6 +5,7 @@ LSF-executor version (snakemake-executor-plugin-lsf)
 
 import os
 import pandas as pd
+import snakemake.workflow
 
 # Configuration
 configfile: "analysis_config.yaml"
@@ -52,7 +53,7 @@ workdir:
 rule all:
     input:
         # Final statistics
-        "results/stats/final_stats.txt",
+        "results/stats/final_stats.tsv",
         # Parsed alignment summaries
         expand("results/stats/{sample}_alignment_summary.tsv", sample=SAMPLES),
         # Annotations
@@ -210,32 +211,14 @@ rule parse_alignment_stats:
         time_min=DEFAULT_TIME_MIN,
         lsf_queue=DEFAULT_LSF_QUEUE,
         lsf_project=DEFAULT_PROJECT
+    params:
+        parse_alignment_script=os.path.join(workflow.basedir, "scripts/parse_alignment_stats.py")
     shell:
-        r"""
-        # Create header
-        echo -e "Sample\tTotal_BAM_Reads\tMapped_Reads\tMapped_Percent\tUnmapped_Reads\tUnmapped_Percent\tProperly_Paired\tProperly_Paired_Percent\tDuplicates\tDuplicate_Percent\tAverage_Quality\tInsert_Size_Mean\tInsert_Size_StdDev\tError_Rate" > {output.parsed}
-
-        SAMPLE="{wildcards.sample}"
-
-        # --- from flagstat ---
-        TOTAL=$(grep "in total" {input.flagstat} | awk '{{print $1}}')
-        MAPPED=$(grep " mapped (" {input.flagstat} | awk '{{print $1}}')
-        MAPPED_PCT=$(grep " mapped (" {input.flagstat} | awk -F'[()%]' '{{print $2}}')
-        UNMAPPED=$((TOTAL - MAPPED))
-        UNMAPPED_PCT=$(echo "scale=2; 100 - $MAPPED_PCT" | bc)
-        PROPERLY_PAIRED=$(grep "properly paired" {input.flagstat} | awk '{{print $1}}')
-        PROPERLY_PAIRED_PCT=$(grep "properly paired" {input.flagstat} | awk -F'[()%]' '{{print $2}}')
-        DUPLICATES=$(grep "duplicates" {input.flagstat} | awk '{{print $1}}')
-        DUPLICATE_PCT=$(echo "scale=2; $DUPLICATES * 100 / $TOTAL" | bc)
-
-        # --- from stats ---
-        AVG_QUALITY=$(grep "^SN" {input.stats} | grep "average quality:" | awk '{{print $4}}')
-        INSERT_MEAN=$(grep "^SN" {input.stats} | grep "insert size average:" | awk '{{print $4}}')
-        INSERT_STD=$(grep "^SN" {input.stats} | grep "insert size standard deviation:" | awk '{{print $5}}')
-        ERROR_RATE=$(grep "^SN" {input.stats} | grep "error rate:" | awk '{{print $4}}')
-
-        # Write row
-        echo -e "$SAMPLE\t$TOTAL\t$MAPPED\t$MAPPED_PCT\t$UNMAPPED\t$UNMAPPED_PCT\t$PROPERLY_PAIRED\t$PROPERLY_PAIRED_PCT\t$DUPLICATES\t$DUPLICATE_PCT\t$AVG_QUALITY\t$INSERT_MEAN\t$INSERT_STD\t$ERROR_RATE" >> {output.parsed}
+        r"""python {params.parse_alignment_script} \
+            --sample {wildcards.sample} \
+            --flagstat {input.flagstat} \
+            --stats {input.stats} \
+            --output {output.parsed}
         """
 
 
@@ -485,26 +468,36 @@ rule final_stats:
     """Generate final pipeline statistics"""
     input:
         fastq_counts=expand("results/stats/{sample}_fastq_counts.txt", sample=SAMPLES),
-        alignment_stats=expand("results/stats/{sample}_alignment_stats.txt", sample=SAMPLES),
-        realign_stats=expand("results/stats/{sample}_realign_stats.txt", sample=SAMPLES),
-        variants=expand("results/variants/samples/{sample}_varscan2.vcf", sample=SAMPLES)
+        alignment_stats=expand("results/stats/{sample}_alignment_summary.tsv", sample=SAMPLES),
     output:
-        final_stats="results/stats/final_stats.txt"
+        "results/stats/final_stats.tsv"
     threads: DEFAULT_THREADS
     resources:
         mem_mb=DEFAULT_MEM_MB,
         time_min=DEFAULT_TIME_MIN,
-        lsf_queue=DEFAULT_LSF_QUEUE
-    shell:
-        r"""
-        echo "WES Pipeline Final Statistics" > {output.final_stats}
-        echo "=============================" >> {output.final_stats}
-        echo "Samples processed: {SAMPLES}" >> {output.final_stats}
-        echo "Timestamp: $(date)" >> {output.final_stats}
+        lsf_queue=DEFAULT_LSF_QUEUE,
+        lsf_project=DEFAULT_PROJECT
+    run:
+        def merge_sample_stats(alignment_summary, fastq_counts):
+            aln_df = pd.read_csv(alignment_summary, sep="\t")
+            counts = {}
+            with open(fastq_counts) as f:
+                for line in f:
+                    if ":" in line:
+                        key, val = line.strip().split(":", 1)
+                        key = key.strip().replace(" ", "_")  # normalize
+                        val = re.sub(r"[^\d]", "", val)     # keep digits only
+                        counts[key] = int(val) if val else 0
+            for key,val in counts.items():
+                aln_df.insert(1, key, [val])
+            return aln_df
+        
+        dfs = []
+        # input.alignment_summary and input.fastq_counts are *parallel lists*
+        for aln_file, fq_file in zip(input.alignment_stats, input.fastq_counts):
+            dfs.append(merge_sample_stats(aln_file, fq_file))
 
-        for sample in {SAMPLES}; do
-            echo "Sample: $sample" >> {output.final_stats}
-            cat results/stats/${{sample}}_fastq_counts.txt >> {output.final_stats}
-            echo "" >> {output.final_stats}
-        done
-        """
+        # Concatenate into one final table
+        final_df = pd.concat(dfs, ignore_index=True)
+        print(final_df.head())
+        final_df.to_csv(output[0], sep="\t", index=False)

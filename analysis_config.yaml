@@ -1,7 +1,17 @@
 output_dir:
-input_fastq_yaml:
+input_fastq:
 reference_genome:
-
+targets_bed:
+annovar:
+  db_path: "/home/projects/shlush/noac/mousedb/"
+  buildver: "mm10"
+  db_list: "refGene"
+  db_operation: "g"
 
 envmodules:
-  bwa: 
+  bwa: "BWA/0.7.17-GCC-10.2.0"
+  samtools: "SAMtools/1.18-GCC-12.3.0"
+  gatk4: "GATK/4.3.0.0-GCCcore-11.3.0-Java-11"
+  bedtools: "BEDTools/2.30.0-GCC-11.2.0"
+  bcftools: "BCFtools/1.14-GCC-11.2.0"
+  annovar: "annovar/2024Feb19"

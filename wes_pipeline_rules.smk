@@ -57,7 +57,7 @@ rule all:
         # Parsed alignment summaries
         expand("results/stats/{sample}_alignment_summary.tsv", sample=SAMPLES),
         # Annotations
-        expand("results/annotations/{sample}_annotated.vcf", sample=SAMPLES),
+        "results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_multianno.vcf",
         # Variant calls
         expand("results/variants/samples/{sample}_mutect2_tumor.vcf.gz", sample=SAMPLES),
         "results/variants/merged_varscan2.vcf.gz"
@@ -221,6 +221,31 @@ rule parse_alignment_stats:
             --output {output.parsed}
         """
 
+# --------------------------------
+# Final report
+# --------------------------------
+rule final_stats:
+    """Generate final pipeline statistics"""
+    input:
+        fastq_counts=expand("results/stats/{sample}_fastq_counts.txt", sample=SAMPLES),
+        alignment_stats=expand("results/stats/{sample}_alignment_summary.tsv", sample=SAMPLES),
+    output:
+        final="results/stats/final_stats.tsv"
+    threads: DEFAULT_THREADS
+    resources:
+        mem_mb="10000",
+        time_min=DEFAULT_TIME_MIN,
+        lsf_queue="medium",
+        lsf_project=DEFAULT_PROJECT
+    params:
+        merge_stats_script=os.path.join(workflow.basedir, "scripts/merge_stats.py")
+    shell:
+        r"""
+        python {params.merge_stats_script} \
+            --alignment-stats {input.alignment_stats} \
+            --fastq-counts {input.fastq_counts} \
+            --output {output.final}
+        """
 
 # --------------------------------
 # Preprocessing
@@ -446,58 +471,24 @@ rule annotations:
     input:
         vcf=rules.merge_variants.output
     output:
-        annotated="results/annotations/{sample}_annotated.vcf"
+        annotated="results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_multianno.vcf"
     threads: 4
+    params:
+        output_dir="results/annotations/",
+        output_prefix="results/annotations/" + config['run_name'],
+        db_path=config['annovar']['db_path'],
+        buildver=config['annovar']['buildver'],
+        db_list=config['annovar']['db_list'],
+        db_op=config['annovar']['db_operation'],
     resources:
         mem_mb=12000,
         time_min=240,
         lsf_queue="medium"
     shell:
         r"""
-        # Example using ANNOVAR; swap with VEP or snpEff if preferred
-        annovar.pl {input.vcf} humandb/ -buildver hg38 \
-        -protocol refGene,cytoBand,exac03,gnomad_exome \
-        -operation g,r,f,f -nastring . -vcfinput -out results/annotations/{wildcards.sample}
-        mv results/annotations/{wildcards.sample}.hg38_multianno.vcf {output.annotated}
+        mkdir -p {params.output_dir};
+        table_annovar.pl --thread {threads} \
+           {input.vcf} {params.db_path} -buildver {params.buildver} \
+           -out {params.output_prefix} -remove \
+           -protocol  {params.db_list} -operation {params.db_op} -nastring . -vcfinput
         """
-
-# --------------------------------
-# Final report
-# --------------------------------
-rule final_stats:
-    """Generate final pipeline statistics"""
-    input:
-        fastq_counts=expand("results/stats/{sample}_fastq_counts.txt", sample=SAMPLES),
-        alignment_stats=expand("results/stats/{sample}_alignment_summary.tsv", sample=SAMPLES),
-    output:
-        "results/stats/final_stats.tsv"
-    threads: DEFAULT_THREADS
-    resources:
-        mem_mb=DEFAULT_MEM_MB,
-        time_min=DEFAULT_TIME_MIN,
-        lsf_queue=DEFAULT_LSF_QUEUE,
-        lsf_project=DEFAULT_PROJECT
-    run:
-        def merge_sample_stats(alignment_summary, fastq_counts):
-            aln_df = pd.read_csv(alignment_summary, sep="\t")
-            counts = {}
-            with open(fastq_counts) as f:
-                for line in f:
-                    if ":" in line:
-                        key, val = line.strip().split(":", 1)
-                        key = key.strip().replace(" ", "_")  # normalize
-                        val = re.sub(r"[^\d]", "", val)     # keep digits only
-                        counts[key] = int(val) if val else 0
-            for key,val in counts.items():
-                aln_df.insert(1, key, [val])
-            return aln_df
-        
-        dfs = []
-        # input.alignment_summary and input.fastq_counts are *parallel lists*
-        for aln_file, fq_file in zip(input.alignment_stats, input.fastq_counts):
-            dfs.append(merge_sample_stats(aln_file, fq_file))
-
-        # Concatenate into one final table
-        final_df = pd.concat(dfs, ignore_index=True)
-        print(final_df.head())
-        final_df.to_csv(output[0], sep="\t", index=False)

@@ -492,3 +492,19 @@ rule annotations:
            -out {params.output_prefix} -remove \
            -protocol  {params.db_list} -operation {params.db_op} -nastring . -vcfinput
         """
+
+
+rule vcf_to_table:
+    """Convert the annotated varscan vcf file from annovar to tsv"""
+    input: "results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_multianno.vcf"
+    output: "results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_variants.tsv"
+    resources:
+        mem_mb=12000,
+        time_min=240,
+        lsf_queue="medium"
+    params:
+        vcf2tsv_script=os.path.join(workflow.basedir, "scripts/vcf2tsv.py")
+    shell:
+        """
+        python {vcf2tsv_script} -i {input} -o {output}
+        """

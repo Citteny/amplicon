@@ -72,9 +72,15 @@ def vcf_to_tsv(vcf_file, tsv_file):
 
             writer.writerow(row)
 
-if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        print("Usage: python vcf2tsv_pysam.py input.vcf output.tsv")
-        sys.exit(1)
+def main():
+    parser = argparse.ArgumentParser(description="Convert VCF or VCF.GZ to simplified TSV.")
 
-    vcf_to_tsv(sys.argv[1], sys.argv[2])
+    parser.add_argument("-i", "--input", required=True, help="Input VCF file (.vcf or .vcf.gz)")
+    
+    parser.add_argument("-o", "--output", required=True, help="Output TSV file")
+
+    args = parser.parse_args()
+    parse_vcf(args.input, args.output)
+
+if __name__ == "__main__":
+    main()

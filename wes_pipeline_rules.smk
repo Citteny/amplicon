@@ -57,9 +57,10 @@ rule all:
         # Parsed alignment summaries
         expand("results/stats/{sample}_alignment_summary.tsv", sample=SAMPLES),
         # Annotations
-        "results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_multianno.vcf",
+        "results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_varscan2_variants.tsv",
+        "results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_mutect2_tumor_variants.tsv",
         # Variant calls
-        expand("results/variants/samples/{sample}_mutect2_tumor.vcf.gz", sample=SAMPLES),
+        "results/variants/merged_mutect2_tumor.vcf.gz"
         "results/variants/merged_varscan2.vcf.gz"
 
 # --------------------------------
@@ -162,7 +163,7 @@ rule per_base_depth:
         bam=rules.samtools_sort.output.sorted_bam,
         targets=config['targets_bed']
     output:
-        per_base_depth="3_stats/{sample}/{sample}_per_base_depth.txt",
+        per_base_depth="results/stats/{sample}_per_base_depth.txt",
     threads: DEFAULT_THREADS
     resources:
         mem_mb=DEFAULT_MEM_MB,
@@ -233,7 +234,7 @@ rule final_stats:
         final="results/stats/final_stats.tsv"
     threads: DEFAULT_THREADS
     resources:
-        mem_mb="10000",
+        mem_mb=10000,
         time_min=DEFAULT_TIME_MIN,
         lsf_queue="medium",
         lsf_project=DEFAULT_PROJECT
@@ -449,14 +450,15 @@ rule bam_to_freq:
 
 rule merge_variants:
     input:
-        expand("results/variants/samples/{sample}_varscan2_norm.vcf.gz", sample=SAMPLES)
+        expand("results/variants/samples/{sample}_{vc}_norm.vcf.gz", sample=SAMPLES)
     output:
-        "results/variants/merged_varscan2.vcf.gz",
+        "results/variants/merged_{vc}.vcf.gz",
     threads: 32
     resources:
         mem_mb=DEFAULT_MEM_MB,
         time_min=360,
-        lsf_queue="long"
+        lsf_queue="long",
+        lsf_project=DEFAULT_PROJECT
     shell:
         r"""
         bcftools merge -i ADP:avg,WT:sum,HET:sum,HOM:sum,NC:sum -m none --threads {threads} {input} \
@@ -469,9 +471,9 @@ rule merge_variants:
 rule annotations:
     """Annotate variants with functional information"""
     input:
-        vcf=rules.merge_variants.output
+        vcf= "results/variants/merged_{vc}.vcf.gz",
     output:
-        annotated="results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_multianno.vcf"
+        annotated="results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_{vc}_multianno.vcf"
     threads: 4
     params:
         output_dir="results/annotations/",
@@ -483,7 +485,8 @@ rule annotations:
     resources:
         mem_mb=12000,
         time_min=240,
-        lsf_queue="medium"
+        lsf_queue="medium",
+        lsf_project=DEFAULT_PROJECT
     shell:
         r"""
         mkdir -p {params.output_dir};
@@ -496,12 +499,13 @@ rule annotations:
 
 rule vcf_to_table:
     """Convert the annotated varscan vcf file from annovar to tsv"""
-    input: "results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_multianno.vcf"
-    output: "results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_variants.tsv"
+    input: "results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_{vc}_multianno.vcf"
+    output: "results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_{vc}_variants.tsv",
     resources:
         mem_mb=12000,
         time_min=240,
-        lsf_queue="medium"
+        lsf_queue="medium",
+        lsf_project=DEFAULT_PROJECT
     params:
         vcf2tsv_script=os.path.join(workflow.basedir, "scripts/vcf2tsv.py")
     shell:

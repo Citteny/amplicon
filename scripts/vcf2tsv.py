@@ -80,7 +80,7 @@ def main():
     parser.add_argument("-o", "--output", required=True, help="Output TSV file")
 
     args = parser.parse_args()
-    parse_vcf(args.input, args.output)
+    vcf_to_tsv(args.input, args.output)
 
 if __name__ == "__main__":
     main()

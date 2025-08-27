@@ -7,9 +7,6 @@ import os
 import pandas as pd
 import snakemake.workflow
 
-# Configuration
-configfile: "analysis_config.yaml"
-
 # -----------------------------
 # Shared defaults for LSF
 # -----------------------------
@@ -52,6 +49,9 @@ workdir:
 # --------------------------------
 rule all:
     input:
+        #QC
+        "results/qc/multiqc_report_R1.html",
+        "results/qc/multiqc_report_R2.html",
         # Final statistics
         "results/stats/final_stats.tsv",
         # Parsed alignment summaries
@@ -64,7 +64,7 @@ rule all:
         "results/variants/merged_varscan2.vcf.gz"
 
 # --------------------------------
-# QC: FASTQ counts
+# QC: FASTQ 
 # --------------------------------
 rule fastq_counts:
     """Count reads in FASTQ files"""
@@ -83,6 +83,41 @@ rule fastq_counts:
         echo "Total Reads: $(zcat {input.R1} | wc -l | awk '{{print $1/4}}')" >> {output.counts}
         """
 
+
+rule fastqc:
+    input:
+        config['samples'][wildcards.sample][wildcards.read]
+    output:
+        multiext("results/qc/{read}/{sample}_{read}_001",".html","_fastqc.zip") 
+    log:
+        "logs/fastqc/{sample}.log"
+    resources:
+        mem_mb=DEFAULT_MEM_MB,
+        time_min=DEFAULT_TIME_MIN,
+        lsf_queue=DEFAULT_LSF_QUEUE,
+        lsf_project=DEFAULT_PROJECT
+    shell:
+        "fastqc {input} --outdir results/qc/{read}/"
+
+rule multiqc:
+    input:
+        lambda wildcards: expand("results/qc/{wildcards.read}/{sample}_{wildcards.read}_001_fastqc.zip" ,sample=SAMPLES,wildcards=wildcards)
+    output:
+        "results/qc/multiqc_report_{read}.html"
+    log:
+        "logs/multiqc/{read}.log"
+    conda:
+        "envs/multiqc.yaml"
+    resources:
+        mem_mb=DEFAULT_MEM_MB,
+        time_min=DEFAULT_TIME_MIN,
+        lsf_queue=DEFAULT_LSF_QUEUE,
+        lsf_project=DEFAULT_PROJECT
+    shell:
+        "multiqc results/qc/{read}/ --interactive -n {output}"
+
+
+
 # --------------------------------
 # Alignment
 # --------------------------------
@@ -100,6 +135,8 @@ rule alignment_bwa:
         lsf_queue="medium",
         lsf_project=DEFAULT_PROJECT
     envmodules: config['envmodules']['bwa']
+    log:
+        "logs/bwa/{sample}.log"
     shell:
         r"""
         bwa mem -t {threads} -R "@RG\tID:{wildcards.sample}\tSM:{wildcards.sample}" \
@@ -257,6 +294,8 @@ rule read_groups:
         bam=rules.samtools_sort.output.sorted_bam
     output:
         rg_bam="results/preprocessing/{sample}_rg.bam"
+    log:
+        "logs/GATK3/read_groups/{sample}.log"
     threads: DEFAULT_THREADS
     resources:
         mem_mb=DEFAULT_MEM_MB,
@@ -284,6 +323,8 @@ rule target_creator:
         targets=TARGETS
     output:
         intervals="results/preprocessing/{sample}_target_intervals.list"
+    log:
+        "logs/GATK3/target_creator/{sample}.log"
     threads: DEFAULT_THREADS
     resources:
         mem_mb=DEFAULT_MEM_MB,
@@ -309,6 +350,8 @@ rule indel_realigner:
         intervals=rules.target_creator.output.intervals
     output:
         realigned_bam="results/preprocessing/{sample}_realigned.bam"
+    log:
+        "logs/GATK3/indel_realigner/{sample}.log"
     threads: DEFAULT_THREADS
     resources:
         mem_mb=DEFAULT_MEM_MB,

@@ -57,11 +57,11 @@ rule all:
         # Parsed alignment summaries
         expand("results/stats/{sample}_alignment_summary.tsv", sample=SAMPLES),
         # Annotations
-        "results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_varscan2_variants.tsv",
-        "results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_mutect2_tumor_variants.tsv",
+        "results/annotations/" + config['run_name'] + '_varscan2.' + config['annovar']['buildver'] + "_variants.tsv",
+        "results/annotations/" + config['run_name'] + '_mutect2_tumor.' + config['annovar']['buildver'] + "_variants.tsv",
         # Variant calls
-        "results/variants/merged_mutect2_tumor.vcf.gz"
-        "results/variants/merged_varscan2.vcf.gz"
+        "results/variants/merged_mutect2_tumor.vcf.gz",
+        "results/variants/merged_varscan2.vcf.gz",
 
 # --------------------------------
 # QC: FASTQ 
@@ -86,22 +86,22 @@ rule fastq_counts:
 
 rule fastqc:
     input:
-        config['samples'][wildcards.sample][wildcards.read]
+        lambda wildcards: config['samples'][wildcards.sample][wildcards.read]
     output:
-        multiext("results/qc/{read}/{sample}_{read}_001",".html","_fastqc.zip") 
+        multiext("results/qc/{read}/{sample}_{read}_001_fastqc",".html",".zip") 
     log:
-        "logs/fastqc/{sample}.log"
+        "logs/fastqc/{sample}_{read}.log"
     resources:
         mem_mb=DEFAULT_MEM_MB,
         time_min=DEFAULT_TIME_MIN,
         lsf_queue=DEFAULT_LSF_QUEUE,
         lsf_project=DEFAULT_PROJECT
     shell:
-        "fastqc {input} --outdir results/qc/{read}/"
+        "fastqc {input} --outdir results/qc/{wildcards.read}/ &> {log}"
 
 rule multiqc:
     input:
-        lambda wildcards: expand("results/qc/{wildcards.read}/{sample}_{wildcards.read}_001_fastqc.zip" ,sample=SAMPLES,wildcards=wildcards)
+        lambda wildcards: expand("results/qc/{read}/{sample}_{read}_001_fastqc.zip" ,sample=SAMPLES,read=[wildcards.read])
     output:
         "results/qc/multiqc_report_{read}.html"
     log:
@@ -114,7 +114,7 @@ rule multiqc:
         lsf_queue=DEFAULT_LSF_QUEUE,
         lsf_project=DEFAULT_PROJECT
     shell:
-        "multiqc results/qc/{read}/ --interactive -n {output}"
+        "multiqc results/qc/{wildcards.read}/ --interactive -n {output}"
 
 
 
@@ -422,7 +422,7 @@ rule mutect2:
         ref=REFERENCE,
         targets=TARGETS
     output:
-        vcf="results/variants/samples/{sample}_mutect2_tumor.vcf.gz"
+        vcf=temp("results/variants/samples/{sample}_mutect2_tumor.vcf.gz")
     threads: 4
     resources:
         mem_mb=16000,
@@ -438,6 +438,7 @@ rule mutect2:
         -O {output.vcf}
         """
 
+
 rule varscan2:
     """Call variants with VarScan2"""
     input:
@@ -446,9 +447,6 @@ rule varscan2:
         targets= rules.create_joint_bed_for_varscan.output
     output:
         vcf=temp("results/variants/samples/{sample}_varscan2.vcf.gz"),
-        vcf_normalized="results/variants/samples/{sample}_varscan2_norm.vcf.gz",
-        index=temp("results/variants/samples/{sample}_varscan2.vcf.gz.tbi"),
-        index_normalized="results/variants/samples/{sample}_varscan2_norm.vcf.gz.tbi"
     threads: 6
     resources:
         mem_mb=8000,
@@ -463,10 +461,29 @@ rule varscan2:
                          --no-BAQ --excl-flags UNMAP,QCFAIL,SECONDARY  {input.bam} | \
         varscan mpileup2cns  --min-var-freq 0.0000001   --p-value 1  --output-vcf 1 --strand-filter 0 \
                              --vcf-sample-list <(echo {wildcards.sample}) | bgzip -c --threads {threads} > {output.vcf};
-        tabix {output.vcf};
-        bcftools norm -c ws -f {input.ref} -Oz {output.vcf} > {output.vcf_normalized};
+
+        """
+
+rule normalize_vcf:
+    input:
+        vcf="results/variants/samples/{sample}_{vc}.vcf.gz",
+        ref=REFERENCE,
+    output:
+        vcf_normalized="results/variants/samples/{sample}_{vc}_norm.vcf.gz",
+        index=temp("results/variants/samples/{sample}_{vc}.vcf.gz.tbi"),
+        index_normalized="results/variants/samples/{sample}_{vc}_norm.vcf.gz.tbi"
+    resources:
+        mem_mb=DEFAULT_MEM_MB,
+        time_min=DEFAULT_TIME_MIN,
+        lsf_queue=DEFAULT_LSF_QUEUE,
+        lsf_project=DEFAULT_PROJECT
+    shell:
+        r"""
+        tabix {input.vcf};
+        bcftools norm -c ws -f {input.ref} -Oz {input.vcf} > {output.vcf_normalized};
         tabix {output.vcf_normalized};
         """
+
 
 # (Optional) frequency extraction helper
 rule bam_to_freq:
@@ -493,7 +510,7 @@ rule bam_to_freq:
 
 rule merge_variants:
     input:
-        expand("results/variants/samples/{sample}_{vc}_norm.vcf.gz", sample=SAMPLES)
+        lambda wildcards: expand("results/variants/samples/{sample}_{vc}_norm.vcf.gz", sample=SAMPLES, vc=[wildcards.vc])
     output:
         "results/variants/merged_{vc}.vcf.gz",
     threads: 32
@@ -504,8 +521,13 @@ rule merge_variants:
         lsf_project=DEFAULT_PROJECT
     shell:
         r"""
-        bcftools merge -i ADP:avg,WT:sum,HET:sum,HOM:sum,NC:sum -m none --threads {threads} {input} \
-        | bcftools filter -i "INFO/HET>0|INFO/HOM>0" -Oz > {output}
+        if [ "{wildcards.vc}" = "varscan2" ]; then
+            bcftools merge -i ADP:avg,WT:sum,HET:sum,HOM:sum,NC:sum -m none --threads {threads} {input} \
+            | bcftools filter -i "INFO/HET>0|INFO/HOM>0" -Oz > {output}
+        else
+            bcftools merge  --threads {threads} {input} \
+            | bcftools filter -i 'FORMAT/AF>0.000000001 & FORMAT/DP>0' -Oz > {output}
+        fi
         """
 
 # --------------------------------
@@ -516,11 +538,14 @@ rule annotations:
     input:
         vcf= "results/variants/merged_{vc}.vcf.gz",
     output:
-        annotated="results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_{vc}_multianno.vcf"
+        annotated_vcf="results/annotations/" + config['run_name'] + '_{vc}.' + config['annovar']['buildver'] + "_multianno.vcf",
+        annotated_txt=temp("results/annotations/" + config['run_name'] + '_{vc}.' + config['annovar']['buildver'] + "_multianno.txt"),
+        avinput=temp("results/annotations/" + config['run_name'] + '_{vc}.avinput'),
     threads: 4
+    envmodules: config['envmodules']['annovar']
     params:
         output_dir="results/annotations/",
-        output_prefix="results/annotations/" + config['run_name'],
+        output_prefix="results/annotations/" + config['run_name'] +"_{vc}",
         db_path=config['annovar']['db_path'],
         buildver=config['annovar']['buildver'],
         db_list=config['annovar']['db_list'],
@@ -542,8 +567,8 @@ rule annotations:
 
 rule vcf_to_table:
     """Convert the annotated varscan vcf file from annovar to tsv"""
-    input: "results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_{vc}_multianno.vcf"
-    output: "results/annotations/" + config['run_name'] + '.' + config['annovar']['buildver'] + "_{vc}_variants.tsv",
+    input: "results/annotations/" + config['run_name'] + '_{vc}.' + config['annovar']['buildver'] + "_multianno.vcf"
+    output: "results/annotations/" + config['run_name'] + '_{vc}.' + config['annovar']['buildver'] + "_variants.tsv",
     resources:
         mem_mb=12000,
         time_min=240,
@@ -553,5 +578,5 @@ rule vcf_to_table:
         vcf2tsv_script=os.path.join(workflow.basedir, "scripts/vcf2tsv.py")
     shell:
         """
-        python {vcf2tsv_script} -i {input} -o {output}
+        python {params.vcf2tsv_script} -i {input} -o {output}
         """

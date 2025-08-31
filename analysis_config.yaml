@@ -1,14 +1,15 @@
-output_dir:
-input_fastq:
-reference_genome:
-targets_bed:
+output_dir: 
+input_fastq: "samples.tsv"
+reference_genome: "/home/projects/shlush/shared/Homo_sapiens.GRCh38.dna_sm.primary_assembly.genomeFile/hg38.fa"
+targets_bed: 
+run_name: 
 annovar:
-  db_path: "/home/projects/shlush/noac/mousedb/"
-  buildver: "mm10"
-  db_list: "refGene"
-  db_operation: "g"
-
+  db_path: "/home/projects/shlush/noac/humandb/"
+  buildver: "hg38"
+  db_list: "refGene,clinvar_20250721,gnomad40_exome,gnomad40_genome,dbnsfp42a"
+  db_operation: "g,f,f,f,f"
 envmodules:
+  fastqc: "FastQC/0.12.1-Java-11"
   bwa: "BWA/0.7.17-GCC-10.2.0"
   samtools: "SAMtools/1.18-GCC-12.3.0"
   gatk4: "GATK/4.3.0.0-GCCcore-11.3.0-Java-11"

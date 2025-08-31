@@ -332,7 +332,7 @@ rule target_creator:
         lsf_queue=DEFAULT_LSF_QUEUE,
         lsf_project=DEFAULT_PROJECT
     conda:
-        "envs/gatk3.yml"
+        "envs/gatk3.yaml"
     shell:
         r"""
         gatk3 -T RealignerTargetCreator \
@@ -359,7 +359,7 @@ rule indel_realigner:
         lsf_queue=DEFAULT_LSF_QUEUE,
         lsf_project=DEFAULT_PROJECT
     conda:
-        "envs/gatk3.yml"
+        "envs/gatk3.yaml"
     shell:
         r"""
         gatk3 -T IndelRealigner \

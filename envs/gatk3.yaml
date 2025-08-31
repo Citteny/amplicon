@@ -1,4 +1,3 @@
-# envs/gatk3.yml
 name: gatk3
 channels:
   - bioconda

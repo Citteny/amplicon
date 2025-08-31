@@ -3,71 +3,47 @@ channels:
   - conda-forge
   - bioconda
   - defaults
-
+  - r
 dependencies:
-  # Python version
   - python=3.11
-
-  # Core Snakemake and workflow management
-  - snakemake>=7.32.0
+  - snakemake[version='>=7.32.0']
   - pulp
-
-  # Configuration and data handling
   - pyyaml
-  - pandas>=2.0.0
-  - numpy>=1.24.0
-
-  # Bioinformatics tools - Alignment
-  - bwa>=0.7.17
-  - bwa-mem2>=2.2.1
-  - samtools>=1.18
-  - htslib>=1.18
-
-  # Bioinformatics tools - Variant calling and processing
-  - gatk4>=4.4.0
-  - picard>=3.1.0
-  - varscan>=2.4.4
-  - freebayes>=1.3.6
-  - bcftools>=1.18
-  - vcftools>=0.1.16
-
-  # Bioinformatics tools - Quality control
-  - fastqc>=0.12.1
-  - multiqc>=1.15
-
-  # Bioinformatics tools - Utilities
-  - bedtools>=2.31.0
-  - parallel>=20230422
-
-  # File I/O and compression
-  - pysam>=0.22.0
-  - h5py>=3.8.0
-
-  # Plotting and visualization
-  - matplotlib>=3.7.0
-  - seaborn>=0.12.0
-  - plotly>=5.14.0
-
-  # Report generation
-  - jinja2>=3.1.0
-  - markdown>=3.4.0
-
-  # Utilities
-  - click>=8.1.0
+  - pandas[version='>=2.0.0']
+  - numpy[version='>=1.24.0']
+  - bwa[version='>=0.7.17']
+  - bwa-mem2[version='>=2.2.1']
+  - samtools[version='>=1.18']
+  - htslib[version='>=1.18']
+  - gatk4[version='>=4.4.0']
+  - picard[version='>=3.1.0']
+  - varscan[version='>=2.4.4']
+  - freebayes[version='>=1.3.6']
+  - bcftools[version='>=1.18']
+  - vcftools[version='>=0.1.16']
+  - fastqc[version='>=0.12.1']
+  - multiqc[version='>=1.15']
+  - bedtools[version='>=2.31.0']
+  - parallel[version='>=20230422']
+  - pysam[version='>=0.22.0']
+  - h5py[version='>=3.8.0']
+  - matplotlib[version='>=3.7.0']
+  - seaborn[version='>=0.12.0']
+  - plotly[version='>=5.14.0']
+  - jinja2[version='>=3.1.0']
+  - markdown[version='>=3.4.0']
+  - click[version='>=8.1.0']
   - colorama
-  - tqdm>=4.65.0
-
-  # Shell utilities
-  - bc  # For calculations in shell scripts
-  - gawk  # For advanced text processing
-
-  # Development and testing (optional)
-  - pytest>=7.3.0
-  - black>=23.3.0
-  - flake8>=6.0.0
-
-  # Pip dependencies (if needed)
+  - tqdm[version='>=4.65.0']
+  - bc
+  - gawk
+  - pytest[version='>=7.3.0']
+  - black[version='>=23.3.0']
+  - flake8[version='>=6.0.0']
   - pip
-  - pip:
-    - snakemake-executor-plugins
-    - snakemake-executor-plugins-slurm  # If using SLURM cluster
+  - snakemake-executor-plugin-lsf
+  - ca-certificates
+  - certifi
+  - openssl
+  - cyvcf2
+prefix: /home/projects/shlush/noac/.conda/envs/wes-pipeline

@@ -67,7 +67,7 @@ rule all:
 # QC: FASTQ 
 # --------------------------------
 rule fastq_counts:
-    """Count reads in FASTQ files"""
+    """Count reads in FASTQ files assuming R1 and R2 have the same amout of reads"""
     input:
         unpack(get_input_fastqs_per_sample),
     output:
@@ -80,7 +80,7 @@ rule fastq_counts:
         lsf_project=DEFAULT_PROJECT
     shell:
         r"""
-        echo "Total Reads: $(zcat {input.R1} | wc -l | awk '{{print $1/4}}')" >> {output.counts}
+        echo "Total Reads: $(zcat {input.R1} | wc -l | awk '{{print $1/2}}')" >> {output.counts}
         """
 
 
@@ -127,7 +127,7 @@ rule alignment_bwa:
         unpack(get_input_fastqs_per_sample),
         ref=REFERENCE,
     output:
-        bam="results/alignment/{sample}_unsorted.bam"
+        bam=temp("results/alignment/{sample}_unsorted.bam")
     threads: 8
     resources:
         mem_mb=16000,
@@ -484,29 +484,6 @@ rule normalize_vcf:
         tabix {output.vcf_normalized};
         """
 
-
-# (Optional) frequency extraction helper
-rule bam_to_freq:
-    input:
-        bam="mapped/{sample}.sorted.bam",
-        ref="ref/genome.fa",
-        targets="ref/targets.bed"
-    output:
-        freq="freqs/{sample}.freq.txt"
-    params:
-        quality=30,
-        all_reads=False,
-        disable_baq=False
-    log:
-        "logs/freq/{sample}.log"
-    threads: DEFAULT_THREADS
-    resources:
-        mem_mb=DEFAULT_MEM_MB,
-        time_min=DEFAULT_TIME_MIN,
-        lsf_queue=DEFAULT_LSF_QUEUE,
-        lsf_project=DEFAULT_PROJECT
-    script:
-        "scripts/bam2freq_helper.py"
 
 rule merge_variants:
     input:

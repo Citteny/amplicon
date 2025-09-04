@@ -41,7 +41,7 @@ which conda
 #### Install base enviorment
 Install the wes env:
 ``` bash
-conda env create -f environment.yml
+conda env create -f /home/projects/shlush/shared/snake_pipelines/amplicon/environment.yml
 ```
 activate the env
 ``` bash
@@ -64,7 +64,7 @@ You need to create a table with the following columns (example data provided):
 You can use the utility script in this directory to create this file using the command:
 
 ``` bash 
-python create_fastq_tsv.py INPUT_DIRECTORY -o OUTPUT_FILE
+python /home/projects/shlush/shared/snake_pipelines/amplicon/create_fastq_tsv.py INPUT_DIRECTORY -o OUTPUT_FILE
 ```
 To see which files it's going to process without creating the out file, add `--dry-run`
 
@@ -124,6 +124,11 @@ envmodules:
 ```
 
 ## Step 3: Running snakemake
+
+`cd` to the directory of the output.
+
+copy the `samples.tsv` and `analysis_config.yaml` to here.
+
 wexac removed screen so we will use `tmux` to run in a termnial that will be alive all the time.
 
 Open a new tmux (similar to screen) by running `tmux`
@@ -143,5 +148,11 @@ snakemake --executor lsf --jobs 200  --use-conda --use-envmodules --conda-prefix
 ```
 
 You can detach from the "screen" using ctrl + B and then D.
+
+to attach back run   
+
+```tmux attach -t 0 ``` 
+
+or the number you had i you have multiple tmux screens.
 
 Try it!
